@@ -35,6 +35,7 @@ import {
   exchangePlaidPublicToken,
 } from "@/lib/plaidBridge";
 import type { BankConnection, Owner } from "@/lib/types";
+import { AppUpdateCard } from "./UpdateWatcher";
 
 function timeAgo(iso?: string): string {
   if (!iso) return "Never synced";
@@ -607,12 +608,15 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
         </section>
       )}
 
+      {/* Hot-Update / Build Version Card */}
+      <AppUpdateCard />
+
       {/* Manual Account Modal */}
       {showAddAcc && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+        <div className="safe-pt fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-xs sm:items-center sm:p-4">
           <form
             onSubmit={handleManualAdd}
-            className="w-full max-w-md rounded-t-3xl border border-white/10 bg-[#131a20] p-6 text-slate-100 shadow-2xl sm:rounded-3xl"
+            className="safe-pb max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-white/10 bg-[#131a20] p-6 text-slate-100 shadow-2xl sm:rounded-3xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-white">Add Manual Account</h3>

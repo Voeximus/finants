@@ -22,6 +22,7 @@ import { GreenCardView } from "./GreenCardView";
 import { HomeView } from "./HomeView";
 import { PlaidOAuthHandler } from "./PlaidOAuthHandler";
 import { SpendingView } from "./SpendingView";
+import { UpdateWatcher } from "./UpdateWatcher";
 import { VaultAuthModal } from "./VaultAuthModal";
 
 const LENSES: OwnerLens[] = ["All", "Gino", "Xinyan"];
@@ -216,6 +217,7 @@ export function AppShell() {
 
         {/* Active View */}
         <main className="safe-px mx-auto max-w-5xl px-4 py-4 sm:px-6">
+          <UpdateWatcher />
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24 text-slate-500">
               <Loader2 className="h-7 w-7 animate-spin text-teal-400" />
