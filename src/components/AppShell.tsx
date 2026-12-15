@@ -144,9 +144,9 @@ export function AppShell() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="pb-24 md:pb-10 md:pl-60">
-        {/* Sticky Top Header with Global Mine / Hers / Ours Switcher */}
-        <header className="sticky top-0 z-20 border-b border-white/8 bg-[#0b1014]/88 backdrop-blur-md">
+      <div className="pb-28 md:pb-10 md:pl-60">
+        {/* Sticky Top Header with iPhone Dynamic Island / Notch Safe-Area Padding */}
+        <header className="safe-pt safe-px sticky top-0 z-20 border-b border-white/8 bg-[#0b1014]/92 backdrop-blur-md">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
             {/* Mobile Brand */}
             <div className="flex items-center gap-2.5 md:hidden">
@@ -215,7 +215,7 @@ export function AppShell() {
         </header>
 
         {/* Active View */}
-        <main className="mx-auto max-w-5xl px-4 py-4 sm:px-6">
+        <main className="safe-px mx-auto max-w-5xl px-4 py-4 sm:px-6">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24 text-slate-500">
               <Loader2 className="h-7 w-7 animate-spin text-teal-400" />
@@ -247,7 +247,7 @@ export function AppShell() {
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
-        className="safe-pb fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#0f151b]/95 backdrop-blur-md md:hidden"
+        className="safe-pb safe-px fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#0f151b]/95 backdrop-blur-md md:hidden"
         aria-label="Mobile navigation"
       >
         <div className="mx-auto grid max-w-md grid-cols-5 px-1.5 pt-2">
