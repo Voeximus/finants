@@ -25,6 +25,7 @@ import {
   computeGoalPace,
   computeMonthlySummary,
   computeSixMonthTrend,
+  currentMonthKey,
   formatCurrency,
   formatMonthLabel,
   getBillsForMonth,
@@ -35,6 +36,7 @@ import {
 } from "@/lib/financeMath";
 import { t } from "@/lib/i18n";
 import { connectionNeedsRepair } from "@/lib/plaidBridge";
+import { computeSafeSpend } from "@/lib/safeSpendEngine";
 import type { TabId } from "@/lib/types";
 import { CategoryIcon } from "./CategoryIcon";
 import { SafeSpendWidget } from "./SafeSpendWidget";
@@ -128,9 +130,57 @@ export function HomeView({
     [bills],
   );
 
-  const budgetPct =
+  // Live 35-day cash runway (always reflects real bank cash, next payday & Jan 1 Rent!)
+  const safe = useMemo(
+    () =>
+      computeSafeSpend({
+        accounts: data.accounts,
+        transactions: data.transactions,
+        recurring: data.recurring,
+        debts: data.debts,
+        weekPlans: data.weekPlans,
+      }),
+    [data.accounts, data.transactions, data.recurring, data.debts, data.weekPlans],
+  );
+
+  const isCurrentMonth = monthKey === currentMonthKey();
+
+  // Include pending paychecks already credited in checking (like today's direct deposit)
+  // so mid-month "Received" reflects reality instead of showing a misleading red deficit.
+  const pendingIncomeInMonth = useMemo(() => {
+    let sum = 0;
+    for (const tx of data.transactions) {
+      if (!tx.pending || tx.type !== "income") continue;
+      if (!tx.date.startsWith(monthKey)) continue;
+      if (!txnMatchesLens(tx, lens, accountsById)) continue;
+      if (/PENDING\s+PAYMENT/i.test(tx.description)) continue;
+      sum += Number(tx.amount || 0);
+    }
+    return Math.round(sum * 100) / 100;
+  }, [data.transactions, monthKey, lens, accountsById]);
+
+  // Remaining scheduled paychecks still coming in the current month (e.g. Dec 25 + Dec 31)
+  const remainingPaychecksInMonth = useMemo(() => {
+    if (!isCurrentMonth) return 0;
+    let sum = 0;
+    for (const day of safe.runway.days) {
+      if (!day.date.startsWith(monthKey)) continue;
+      for (const ev of day.events) {
+        if (!ev.startsWith("+")) continue;
+        if (lens !== "All" && !ev.toLowerCase().includes(lens.toLowerCase())) continue;
+        const m = ev.match(/\(\$([\d,]+)\)/);
+        if (m) sum += Number(m[1].replace(/,/g, ""));
+      }
+    }
+    return sum;
+  }, [isCurrentMonth, safe.runway.days, monthKey, lens]);
+
+  const receivedDisplay = Math.round((summary.income + pendingIncomeInMonth) * 100) / 100;
+
+  // Honest total spending vs total monthly plan (no hidden mismatch between Out and the progress bar!)
+  const totalSpendPct =
     summary.totalBudget > 0
-      ? Math.min(100, Math.round((summary.budgetedSpending / summary.totalBudget) * 100))
+      ? Math.min(100, Math.round((summary.spending / summary.totalBudget) * 100))
       : 0;
 
   return (
@@ -152,24 +202,26 @@ export function HomeView({
         </button>
       )}
 
-      {/* Unified Compact Hero Cockpit: Cash + Monthly Cashflow in ONE dark sleek card */}
+      {/* Unified Compact Hero Cockpit: Real Cash + Next Payday + 35-Day Low + Clear Month Pulse */}
       <section className="overflow-hidden rounded-3xl border border-white/10 bg-[#131a20]">
         <div className="bg-gradient-to-br from-[#0e3f3b] via-[#0c3534] to-[#11242b] px-5 py-4 text-white">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-200/75">
-                {t(lang, "spendableCash")}
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-200/80">
+                {lang === "zh" ? "支票账户可用现金" : "Cash in Checking"}
               </p>
               <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
                 <p className="text-3xl font-extrabold tracking-tight text-white tabular-nums sm:text-4xl">
                   {formatCurrency(summary.spendableCash)}
                 </p>
-                <span className="text-xs font-medium text-teal-200/80 tabular-nums">
-                  Safe after bills:{" "}
-                  <strong className="text-teal-100">
-                    {formatCurrency(summary.spendableCash - unpaidBillsTotal)}
-                  </strong>
-                </span>
+                {safe.runway.nextPayday && lens === "All" && (
+                  <span className="text-xs font-medium text-teal-200/85 tabular-nums">
+                    {lang === "zh" ? "下次发薪" : "Next pay"}:{" "}
+                    <strong className="text-emerald-300">
+                      {safe.runway.nextPayday.label} (+{formatCurrency(safe.runway.nextPayday.amount)})
+                    </strong>
+                  </span>
+                )}
               </div>
             </div>
 
@@ -197,38 +249,46 @@ export function HomeView({
             </div>
           </div>
 
-          {/* Slim 3-number strip */}
+          {/* Crystal-clear 3-number strip (visible on BOTH mobile & desktop!) */}
           <div className="mt-3.5 grid grid-cols-3 gap-1.5 border-t border-white/10 pt-3 text-xs sm:gap-2">
             <div className="min-w-0">
-              <p className="truncate text-[10px] font-medium text-teal-200/70">
+              <p className="truncate text-[10px] font-medium text-teal-200/75">
+                {lang === "zh" ? "本月待付账单" : "Bills Left"}
+              </p>
+              <p className="text-[13px] font-bold text-white tabular-nums sm:text-base">
+                {formatCurrency(unpaidBillsTotal)}
+              </p>
+            </div>
+            <div className="min-w-0 border-x border-white/10 px-1.5 sm:px-3">
+              <p className="truncate text-[10px] font-medium text-teal-200/75">
+                {lang === "zh"
+                  ? `35天最低 (${safe.runway.lowestPoint.label})`
+                  : `Lowest Cash (${safe.runway.lowestPoint.label})`}
+              </p>
+              <p
+                className={`text-[13px] font-bold tabular-nums sm:text-base ${
+                  safe.runway.lowestPoint.balance < 0
+                    ? "text-rose-300"
+                    : safe.runway.lowestPoint.balance < 400
+                      ? "text-amber-300"
+                      : "text-emerald-300"
+                }`}
+              >
+                {formatCurrency(safe.runway.lowestPoint.balance)}
+              </p>
+            </div>
+            <div className="min-w-0 pl-1">
+              <p className="truncate text-[10px] font-medium text-teal-200/75">
                 {t(lang, "totalDebt")}
               </p>
               <p className="text-[13px] font-bold text-white tabular-nums sm:text-base">
                 {formatCurrency(summary.totalDebt)}
               </p>
             </div>
-            <div className="min-w-0 border-x border-white/10 px-1.5 sm:px-3">
-              <p className="truncate text-[10px] font-medium text-teal-200/70">
-                {t(lang, "netPosition")}
-              </p>
-              <p
-                className={`text-[13px] font-bold tabular-nums sm:text-base ${
-                  summary.netPosition >= 0 ? "text-emerald-300" : "text-rose-300"
-                }`}
-              >
-                {formatCurrency(summary.netPosition, true)}
-              </p>
-            </div>
-            <div className="min-w-0 pl-1">
-              <p className="truncate text-[10px] font-medium text-teal-200/70">Bills Left</p>
-              <p className="text-[13px] font-bold text-white tabular-nums sm:text-base">
-                {formatCurrency(unpaidBillsTotal)}
-              </p>
-            </div>
           </div>
         </div>
 
-        {/* Attached Compact Month Cashflow Strip */}
+        {/* Plain-English Month Tracker (no scary mid-month negative Net or confusing -100%!) */}
         <div className="px-5 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#0d1318] p-0.5">
@@ -253,46 +313,106 @@ export function HomeView({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
-              <div>
-                <span className="text-slate-500">In </span>
-                <strong className="text-emerald-400">{formatCurrency(summary.income)}</strong>
-              </div>
-              <div>
-                <span className="text-slate-500">Out </span>
-                <strong className="text-slate-100">{formatCurrency(summary.spending)}</strong>
-              </div>
-              <div>
-                <span className="text-slate-500">Net </span>
-                <strong className={summary.surplus >= 0 ? "text-teal-300" : "text-rose-400"}>
-                  {formatCurrency(summary.surplus, true)}
-                </strong>
-                {summary.income > 0 && (
-                  <span className="ml-1 text-[11px] text-slate-500">
-                    ({Math.round(summary.savingsRate)}%)
-                  </span>
-                )}
-              </div>
+            {isCurrentMonth && (
+              <span className="text-[11px] font-semibold text-slate-400">
+                {lang === "zh" ? "本月进行中" : "Month in progress"}
+              </span>
+            )}
+          </div>
+
+          {/* 3 Clear Self-Explanatory Columns */}
+          <div className="mt-3 grid grid-cols-3 gap-2 rounded-2xl border border-white/6 bg-[#0d1318] px-3 py-2.5 text-xs tabular-nums">
+            <div className="min-w-0">
+              <p className="truncate text-[10px] font-semibold text-slate-500">
+                {isCurrentMonth
+                  ? lang === "zh"
+                    ? "已到账收入"
+                    : "Paid In So Far"
+                  : lang === "zh"
+                    ? "本月总收入"
+                    : "Total Earned"}
+              </p>
+              <p className="mt-0.5 text-sm font-extrabold text-emerald-400">
+                {formatCurrency(isCurrentMonth ? receivedDisplay : summary.income)}
+              </p>
+            </div>
+
+            <div className="min-w-0 border-x border-white/8 px-2">
+              <p className="truncate text-[10px] font-semibold text-slate-500">
+                {isCurrentMonth
+                  ? lang === "zh"
+                    ? "待发工资"
+                    : "Still Coming"
+                  : lang === "zh"
+                    ? "本月总支出"
+                    : "Total Spent"}
+              </p>
+              {isCurrentMonth ? (
+                <p className="mt-0.5 text-sm font-extrabold text-teal-300">
+                  +{formatCurrency(remainingPaychecksInMonth)}
+                </p>
+              ) : (
+                <p className="mt-0.5 text-sm font-extrabold text-slate-100">
+                  {formatCurrency(summary.spending)}
+                </p>
+              )}
+            </div>
+
+            <div className="min-w-0 pl-1">
+              <p className="truncate text-[10px] font-semibold text-slate-500">
+                {isCurrentMonth
+                  ? lang === "zh"
+                    ? "已花总额"
+                    : "Spent So Far"
+                  : summary.surplus >= 0
+                    ? lang === "zh"
+                      ? "本月结余"
+                      : "Saved"
+                    : lang === "zh"
+                      ? "超支"
+                      : "Over By"}
+              </p>
+              {isCurrentMonth ? (
+                <p className="mt-0.5 text-sm font-extrabold text-slate-100">
+                  {formatCurrency(summary.spending)}
+                </p>
+              ) : (
+                <p
+                  className={`mt-0.5 text-sm font-extrabold ${
+                    summary.surplus >= 0 ? "text-emerald-400" : "text-rose-400"
+                  }`}
+                >
+                  {formatCurrency(Math.abs(summary.surplus))}
+                </p>
+              )}
             </div>
           </div>
 
           {summary.totalBudget > 0 && (
-            <div className="mt-2.5 flex items-center gap-3">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/8">
+            <div className="mt-2.5 space-y-1">
+              <div className="flex items-center justify-between text-[11px] tabular-nums">
+                <span className="text-slate-400">
+                  {lang === "zh" ? "月度总计划进度" : "Monthly spending plan"}
+                </span>
+                <span className="font-bold text-slate-200">
+                  {formatCurrency(summary.spending)}{" "}
+                  <span className="font-normal text-slate-500">
+                    of {formatCurrency(summary.totalBudget)} ({totalSpendPct}%)
+                  </span>
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/8">
                 <div
                   className={`h-full rounded-full transition-all duration-500 ${
-                    budgetPct >= 100
+                    totalSpendPct >= 100
                       ? "bg-rose-500"
-                      : budgetPct >= 82
+                      : totalSpendPct >= 82
                         ? "bg-amber-400"
                         : "bg-teal-400"
                   }`}
-                  style={{ width: `${budgetPct}%` }}
+                  style={{ width: `${totalSpendPct}%` }}
                 />
               </div>
-              <span className="shrink-0 text-[11px] font-semibold text-slate-400 tabular-nums">
-                {budgetPct}% of {formatCurrency(summary.totalBudget)} budget
-              </span>
             </div>
           )}
         </div>

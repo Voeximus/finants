@@ -101,63 +101,39 @@ export function SafeSpendWidget() {
 
   return (
     <section className="rounded-3xl border border-white/8 bg-[#131a20] p-4">
-      {/* Compact Top Strip: Daily Pace + Weekly Envelope + 35-Day Runway + What-If Trigger */}
+      {/* Compact Top Strip: Plain-English Weekly Grocery/Fun Envelope + What-If Trigger */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-teal-400">
-              {lang === "zh" ? "今日可用节奏" : "Safe Today"}
-            </p>
-            <div className="flex items-baseline gap-1.5">
-              <span
-                className={`text-2xl font-extrabold tabular-nums ${
-                  safe.safePerDay <= 0
-                    ? "text-rose-400"
-                    : safe.cashConstrained
-                      ? "text-amber-300"
-                      : "text-white"
-                }`}
-              >
-                {formatCurrency(safe.safePerDay)}
-              </span>
-              <span className="text-xs text-slate-400">/day</span>
-            </div>
-          </div>
-
-          <div className="border-l border-white/10 pl-4">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              {lang === "zh" ? "本周剩余" : `Week Left (${safe.daysLeftInWeek}d)`}
-            </p>
-            <div className="flex items-baseline gap-1.5 text-sm tabular-nums">
-              <strong className={weekOver ? "text-rose-400" : "text-slate-100"}>
-                {formatCurrency(safe.weekRemaining)}
-              </strong>
-              <span className="text-xs text-slate-500">
-                of {formatCurrency(safe.weekBudget)}
-              </span>
-            </div>
-          </div>
-
-          <div className="hidden border-l border-white/10 pl-4 sm:block">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              35-Day Cash Floor
-            </p>
-            <div className="flex items-baseline gap-1.5 text-sm tabular-nums">
-              <strong
-                className={
-                  safe.runway.lowestPoint.balance < 0
-                    ? "text-rose-400"
-                    : safe.runway.lowestPoint.balance < 400
-                      ? "text-amber-300"
-                      : "text-emerald-400"
-                }
-              >
-                {formatCurrency(safe.runway.lowestPoint.balance)}
-              </strong>
-              <span className="text-xs text-slate-500">
-                on {safe.runway.lowestPoint.label}
-              </span>
-            </div>
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-teal-400">
+            {lang === "zh"
+              ? `本周日常消费限额（周日重置 · 剩${safe.daysLeftInWeek}天）`
+              : `Weekly Grocery & Fun Limit · Resets Sun (${safe.daysLeftInWeek}d left)`}
+          </p>
+          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 tabular-nums">
+            {weekOver ? (
+              <>
+                <span className="text-xl font-extrabold text-rose-400 sm:text-2xl">
+                  {formatCurrency(Math.abs(safe.weekRemaining))} over
+                </span>
+                <span className="text-xs text-slate-400">
+                  spent {formatCurrency(safe.weekSpent)} of {formatCurrency(safe.weekBudget)} limit
+                </span>
+              </>
+            ) : (
+              <>
+                <span
+                  className={`text-xl font-extrabold sm:text-2xl ${
+                    safe.cashConstrained ? "text-amber-300" : "text-white"
+                  }`}
+                >
+                  {formatCurrency(safe.safePerDay)}
+                  <span className="text-xs font-semibold text-slate-400">/day</span>
+                </span>
+                <span className="text-xs text-slate-400">
+                  {formatCurrency(safe.weekRemaining)} left of {formatCurrency(safe.weekBudget)}
+                </span>
+              </>
+            )}
           </div>
         </div>
 

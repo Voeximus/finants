@@ -540,7 +540,13 @@ export function FinAntsProvider({ children }: { children: React.ReactNode }) {
     derived.other = miscMonthly - derived.entertainment;
 
     // Fixed monthly lines derived from active recurring bills in the selected month
-    const fixedBuckets: Record<string, number> = { housing: 0, utilities: 0, subscriptions: 0, bills: 0 };
+    const fixedBuckets: Record<string, number> = {
+      housing: 0,
+      utilities: 0,
+      subscriptions: 0,
+      bills: 0,
+      car: 0,
+    };
     const monthStart = `${monthKey}-01`;
     const monthEnd = `${monthKey}-31`;
     for (const r of data.recurring) {
