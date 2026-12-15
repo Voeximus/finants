@@ -24,7 +24,7 @@ import { PlaidOAuthHandler } from "./PlaidOAuthHandler";
 import { SpendingView } from "./SpendingView";
 import { VaultAuthModal } from "./VaultAuthModal";
 
-const LENSES: OwnerLens[] = ["All", "Joint", "Gino", "Xinyan"];
+const LENSES: OwnerLens[] = ["All", "Gino", "Xinyan"];
 
 export function AppShell() {
   const { mode, loading, prefs, lens, setLens, setLang, toast, data } = useFinAnts();
