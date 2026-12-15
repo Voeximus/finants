@@ -1,0 +1,18 @@
+{
+  "name": "FinAnts — Household Finance",
+  "short_name": "FinAnts",
+  "description": "Shared household spending, connected bank accounts, and financial goals for Gino & Xinyan.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1014",
+  "theme_color": "#0b1014",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
