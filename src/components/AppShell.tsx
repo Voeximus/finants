@@ -73,7 +73,7 @@ export function AppShell() {
           {/* Brand */}
           <div className="flex items-center gap-3 px-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon.svg" alt="FinAnts" className="h-10 w-10 rounded-2xl ring-1 ring-white/10" />
+            <img src="./icon.svg" alt="FinAnts" className="h-10 w-10 rounded-2xl ring-1 ring-white/10" />
             <div>
               <h1 className="text-lg font-extrabold tracking-tight text-white">
                 {t(lang, "appName")}
@@ -151,7 +151,7 @@ export function AppShell() {
             {/* Mobile Brand */}
             <div className="flex items-center gap-2.5 md:hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/icon.svg" alt="FinAnts" className="h-8 w-8 rounded-xl ring-1 ring-white/10" />
+              <img src="./icon.svg" alt="FinAnts" className="h-8 w-8 rounded-xl ring-1 ring-white/10" />
               <span className="text-base font-extrabold tracking-tight text-white">FinAnts</span>
             </div>
 

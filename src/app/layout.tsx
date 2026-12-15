@@ -14,15 +14,18 @@ export const metadata: Metadata = {
   title: "FinAnts — Household Spending & Goals",
   description:
     "Private household finance app for Gino & Xinyan: connected bank accounts, clear monthly spending, and shared financial goals.",
-  manifest: "/manifest.json",
+  manifest: "./manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
     title: "FinAnts",
   },
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "./icon.svg", type: "image/svg+xml" },
+      { url: "./icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "./apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };
 
