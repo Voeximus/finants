@@ -1,4 +1,8 @@
 import {
+  computeApplePayBalanceAdjustments,
+  reconcileApplePayTransactions,
+} from "./applePaySync";
+import {
   daysInMonth,
   isLiquidAccount,
   normalizeOwner,
@@ -153,6 +157,7 @@ export interface EffectiveCashBreakdown {
   postedCash: number;
   pendingInflows: number;
   pendingDebitOutflows: number;
+  applePayAdjustment: number;
   effectiveCash: number;
   pendingInflowDates: Map<string, number>; // owner -> amount for deduping today's scheduled paycheck
 }
@@ -161,19 +166,23 @@ export function computeEffectiveCash(
   accounts: Account[],
   transactions: Transaction[],
 ): EffectiveCashBreakdown {
+  const { visibleTransactions } = reconcileApplePayTransactions(transactions, accounts);
+  const apAdj = computeApplePayBalanceAdjustments(accounts, visibleTransactions);
   const liquidAccounts = accounts.filter(isLiquidAccount);
   const liquidIds = new Set(liquidAccounts.map((a) => a.id));
   const accountsById = new Map(accounts.map((a) => [a.id, a]));
 
   // Live spendable cash already reported by the bank across all checking/savings accounts
-  const postedCash = liquidAccounts.reduce((s, a) => s + Number(a.balance || 0), 0);
+  const postedCash = Math.round(
+    liquidAccounts.reduce((s, a) => s + Number(a.balance || 0), 0) * 100,
+  ) / 100;
 
   let pendingInflows = 0;
   let pendingDebitOutflows = 0;
   let sawPendingDebitTxn = false;
   const pendingInflowDates = new Map<string, number>();
 
-  for (const t of transactions) {
+  for (const t of visibleTransactions) {
     if (!t.pending) continue;
     // Only pending entries on liquid checking/savings accounts
     if (t.accountId && !liquidIds.has(t.accountId)) continue;
@@ -199,12 +208,13 @@ export function computeEffectiveCash(
     pendingDebitOutflows = liquidAccounts.reduce((s, a) => s + Math.max(0, Number(a.pendingHold || 0)), 0);
   }
 
-  // Never double-add pending deposits or double-subtract holds already reflected in bank available balance
-  const effectiveCash = Math.round(postedCash * 100) / 100;
+  // Subtract ONLY active Apple Pay taps that Bank of America hasn't synced yet — never double-count Plaid holds!
+  const effectiveCash = Math.round((postedCash - apAdj.checkingReductionTotal) * 100) / 100;
   return {
-    postedCash: effectiveCash,
+    postedCash,
     pendingInflows: Math.round(pendingInflows * 100) / 100,
     pendingDebitOutflows: Math.round(pendingDebitOutflows * 100) / 100,
+    applePayAdjustment: apAdj.checkingReductionTotal,
     effectiveCash,
     pendingInflowDates,
   };
@@ -502,6 +512,7 @@ export function computeSafeSpend(params: {
   const today = params.todayStr ?? todayISO();
   const bounds = getWeekBounds(today);
   const lineBudgets = resolveActiveWeekPlan(params.weekPlans, bounds.weekStart);
+  const { visibleTransactions } = reconcileApplePayTransactions(params.transactions, params.accounts);
 
   const spentByLine: Record<VariableLineKey, number> = {
     groceries: 0,
@@ -514,7 +525,7 @@ export function computeSafeSpend(params: {
 
   let pendingVariableSpent = 0;
 
-  for (const t of params.transactions) {
+  for (const t of visibleTransactions) {
     if (t.date < bounds.weekStart || t.date > bounds.weekEnd) continue;
     if (t.type !== "expense") continue;
     // Skip transfers/card payments/bills/reconcile/setaside (note: we DO include pending variable purchases so Today's Safe-to-Spend updates immediately!)
@@ -569,7 +580,7 @@ export function computeSafeSpend(params: {
 
   const runway = simulateCashRunway({
     accounts: params.accounts,
-    transactions: params.transactions,
+    transactions: visibleTransactions,
     recurring: params.recurring,
     debts: params.debts,
     weeklyBudget: weekBudget,

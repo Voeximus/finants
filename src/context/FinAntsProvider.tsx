@@ -1,7 +1,8 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { reconcileApplePayTransactions } from "@/lib/applePaySync";
 import { getDefaultBudgets } from "@/lib/categories";
 import { buildDemoDataset } from "@/lib/demoData";
 import { currentMonthKey, normalizeOwner, todayISO, type ParsedCsvRow } from "@/lib/financeMath";
@@ -360,6 +361,7 @@ export function FinAntsProvider({ children }: { children: React.ReactNode }) {
   const [lens, setLens] = useState<OwnerLens>("All");
   const [monthKey, setMonthKey] = useState<string>(() => currentMonthKey());
   const [toast, setToast] = useState<ToastItem | null>(null);
+  const cleaningTapIdsRef = useRef<Set<string>>(new Set());
 
   const vaultConfigured = useMemo(() => {
     void vaultVersion;
@@ -457,9 +459,13 @@ export function FinAntsProvider({ children }: { children: React.ReactNode }) {
         client.from("greencard_items").select("*").order("sort_order", { ascending: true }).then((r) => r.data ?? []),
       ]);
 
+      const mappedTxns = rawTxns.map(mapTransaction);
+      const mappedAccounts = rawAccounts.map(mapAccount);
+      const reconciled = reconcileApplePayTransactions(mappedTxns, mappedAccounts);
+
       setData({
-        transactions: rawTxns.map(mapTransaction),
-        accounts: rawAccounts.map(mapAccount),
+        transactions: reconciled.visibleTransactions,
+        accounts: mappedAccounts,
         debts: rawDebts.map(mapDebt),
         goals: rawGoals.map(mapGoal),
         recurring: rawRecurring.map(mapRecurring),
@@ -469,6 +475,39 @@ export function FinAntsProvider({ children }: { children: React.ReactNode }) {
         weekPlans: rawWeekPlans.map(mapWeekPlan),
         greenCardItems: rawGreenCard.map(mapGreenCardItem),
       });
+
+      // Silently clean up any Apple Pay tap rows that Plaid has now caught up with (or aged >7d)
+      const toDelete = [
+        ...reconciled.supersededPairs.map((p) => p.applePay.id),
+        ...reconciled.staleApplePayIds,
+      ].filter((id) => !cleaningTapIdsRef.current.has(id));
+
+      if (toDelete.length > 0) {
+        for (const id of toDelete) cleaningTapIdsRef.current.add(id);
+        void (async () => {
+          try {
+            for (const pair of reconciled.supersededPairs) {
+              if (pair.applePay.userCategorized && !pair.plaid.userCategorized) {
+                await client
+                  .from("transactions")
+                  .update({
+                    category_id: pair.applePay.categoryId,
+                    user_categorized: true,
+                    needs_review: false,
+                  })
+                  .eq("id", pair.plaid.id);
+              }
+            }
+            await client
+              .from("transactions")
+              .delete()
+              .in("id", toDelete)
+              .eq("provider", "apple_pay");
+          } catch {
+            // Non-blocking cleanup; next sync will retry safely
+          }
+        })();
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Failed to load household vault";
       setError(msg);

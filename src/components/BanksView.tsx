@@ -7,7 +7,12 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   CreditCard,
+  Eye,
+  EyeOff,
   Globe,
   Landmark,
   Link2,
@@ -15,12 +20,21 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   Sparkles,
+  Trash2,
   Wallet,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import { useFinAnts } from "@/context/FinAntsProvider";
+import {
+  computeApplePayBalanceAdjustments,
+  fetchApplePayConfig,
+  sendTestApplePayTap,
+  type ApplePayVaultConfig,
+} from "@/lib/applePaySync";
 import {
   accountMatchesLens,
   formatExactCurrency,
@@ -107,12 +121,98 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
     updateAccountOwner,
     updateAccountBalance,
     addManualAccount,
+    deleteTransaction,
     setLang,
     setDeviceOwner,
     notify,
   } = useFinAnts();
 
   const lang = prefs.lang;
+
+  // Instant Apple Pay Sync (iPhone Shortcuts Automation)
+  const [tapOwner, setTapOwner] = useState<"Gino" | "Xinyan">(
+    prefs.deviceOwner === "Xinyan" ? "Xinyan" : "Gino",
+  );
+  const [tapConfig, setTapConfig] = useState<ApplePayVaultConfig | null>(null);
+  const [tapLoading, setTapLoading] = useState(false);
+  const [tapError, setTapError] = useState<string | null>(null);
+  const [showToken, setShowToken] = useState(false);
+  const [copiedField, setCopiedField] = useState<"url" | "token" | null>(null);
+  const [showTapGuide, setShowTapGuide] = useState(true);
+  const [sendingTestTap, setSendingTestTap] = useState(false);
+
+  useEffect(() => {
+    if (mode !== "live") {
+      setTapConfig(null);
+      setTapError(null);
+      return;
+    }
+    let cancelled = false;
+    setTapLoading(true);
+    setTapError(null);
+    fetchApplePayConfig().then((res) => {
+      if (cancelled) return;
+      setTapLoading(false);
+      if (res.ok && res.config) {
+        setTapConfig(res.config);
+      } else {
+        setTapError(res.error || "Could not load Apple Pay sync config");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
+
+  const apAdjustments = useMemo(
+    () => computeApplePayBalanceAdjustments(data.accounts, data.transactions),
+    [data.accounts, data.transactions],
+  );
+
+  const testTapTxns = useMemo(
+    () =>
+      data.transactions.filter(
+        (tx) =>
+          tx.provider === "apple_pay" &&
+          (tx.rawDescription?.startsWith("FINANTS_TEST_TAP") ||
+            tx.description === "Apple Pay Test Tap"),
+      ),
+    [data.transactions],
+  );
+
+  const copyText = async (value: string, field: "url" | "token") => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      notify(field === "url" ? "Webhook URL copied!" : `${tapOwner}'s tap token copied!`);
+      setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 2200);
+    } catch {
+      notify("Long-press the text to copy it", "info");
+    }
+  };
+
+  const handleSendTestTap = async () => {
+    if (mode !== "live") {
+      onOpenVaultAuth();
+      return;
+    }
+    setSendingTestTap(true);
+    const res = await sendTestApplePayTap({ owner: tapOwner, amount: 1.0 });
+    setSendingTestTap(false);
+    if (res.ok) {
+      notify(`Live $1.00 test tap sent for ${tapOwner}! Watch balances update now.`);
+      await refreshLiveData();
+    } else {
+      notify(res.error || "Test tap failed", "error");
+    }
+  };
+
+  const handleClearTestTaps = async () => {
+    for (const tx of testTapTxns) {
+      await deleteTransaction(tx.id);
+    }
+    notify("Test tap cleared", "info");
+  };
 
   const [connectOwner, setConnectOwner] = useState<Owner>("Joint");
   const [plaidSession, setPlaidSession] = useState<{
@@ -196,6 +296,12 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
   const renderAccountCard = (acc: (typeof data.accounts)[number]) => {
     const isEditing = editBalId === acc.id;
     const isDebt = isLiabilityAccount(acc);
+    const checkingTapDelta = apAdjustments.checkingReductionByAccount.get(acc.id) ?? 0;
+    const creditTapDelta = apAdjustments.creditIncreaseByAccount.get(acc.id) ?? 0;
+    const liveAdjustedBalance = isDebt
+      ? acc.balance + creditTapDelta
+      : acc.balance - checkingTapDelta;
+    const activeTapDelta = isDebt ? creditTapDelta : checkingTapDelta;
 
     return (
       <div
@@ -228,6 +334,12 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
               {acc.pendingHold && acc.pendingHold > 0.01
                 ? ` · ${formatExactCurrency(acc.pendingHold)} pending`
                 : ""}
+              {activeTapDelta > 0.004 && (
+                <span className="ml-1 font-semibold text-teal-300">
+                  · ⚡ {isDebt ? "+" : "-"}
+                  {formatExactCurrency(activeTapDelta)} live tap
+                </span>
+              )}
             </p>
           </div>
         </div>
@@ -296,7 +408,7 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
                     isDebt ? "text-rose-400" : "text-white"
                   }`}
                 >
-                  {formatExactCurrency(acc.balance)}
+                  {formatExactCurrency(liveAdjustedBalance)}
                 </span>
                 <Pencil className="h-3 w-3 text-slate-600 transition group-hover:text-teal-400" />
               </button>
@@ -445,6 +557,223 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
           </div>
         </div>
       </div>
+
+      {/* Instant Apple Pay Sync (2-Second Real-Time Updates via iPhone Shortcuts) */}
+      <section className="rounded-3xl border border-teal-500/25 bg-gradient-to-br from-[#102629] via-[#131a20] to-[#131a20] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-500/20 text-teal-300 ring-1 ring-teal-400/30">
+              <Zap className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h3 className="text-sm font-extrabold text-white">
+                  {lang === "zh" ? "Apple Pay 2秒实时同步" : "Instant Apple Pay Sync"}
+                </h3>
+                <span className="rounded-full bg-teal-500/15 px-2 py-0.5 text-[10px] font-bold text-teal-300 ring-1 ring-teal-500/25">
+                  {apAdjustments.activeTapCount > 0
+                    ? `${apAdjustments.activeTapCount} live`
+                    : lang === "zh"
+                      ? "免费 · 自动去重"
+                      : "Free · Auto-Merges"}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                {lang === "zh"
+                  ? "刷卡后2秒更新余额与本周限额，银行到账后自动合并"
+                  : "Updates cash & weekly limit in 2 sec · merges automatically when BofA syncs"}
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex rounded-xl bg-[#0d1318] p-0.5 text-[11px] font-bold ring-1 ring-white/10">
+            {(["Gino", "Xinyan"] as const).map((ow) => (
+              <button
+                key={ow}
+                type="button"
+                onClick={() => setTapOwner(ow)}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition ${
+                  tapOwner === ow
+                    ? "bg-teal-600 text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Smartphone className="h-3 w-3" />
+                {ow}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {mode !== "live" ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/8 bg-[#0d1318] px-3.5 py-2.5 text-xs text-slate-300">
+            <span>
+              {lang === "zh"
+                ? "请先登录家庭金库以获取您的私人 iPhone 同步密钥。"
+                : "Sign in to your Live Vault to reveal your private per-phone Apple Pay sync tokens."}
+            </span>
+            <button
+              type="button"
+              onClick={onOpenVaultAuth}
+              className="rounded-xl bg-teal-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-teal-400"
+            >
+              Sign In
+            </button>
+          </div>
+        ) : (
+          <div className="mt-3 space-y-2.5">
+            {tapError && (
+              <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {tapError}
+              </p>
+            )}
+
+            {/* 1-Tap Copy Webhook URL + Per-Phone Token */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="rounded-2xl border border-white/8 bg-[#0d1318] px-3 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Webhook URL
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!tapConfig}
+                    onClick={() => tapConfig && void copyText(tapConfig.webhookUrl, "url")}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white/8 px-2 py-0.5 text-[11px] font-bold text-teal-300 hover:bg-white/15 disabled:opacity-40"
+                  >
+                    {copiedField === "url" ? (
+                      <>
+                        <Check className="h-3 w-3" /> Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" /> Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+                <p className="mt-1 truncate font-mono text-[11px] text-slate-300">
+                  {tapLoading
+                    ? "Loading..."
+                    : tapConfig?.webhookUrl ?? "https://.../functions/v1/apple-pay-tap"}
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-white/8 bg-[#0d1318] px-3 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    {tapOwner}&apos;s Header Token (<code className="text-teal-400">x-tap-token</code>)
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowToken((v) => !v)}
+                      className="rounded-lg p-1 text-slate-400 hover:bg-white/8 hover:text-white"
+                      aria-label={showToken ? "Hide token" : "Show token"}
+                    >
+                      {showToken ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!tapConfig}
+                      onClick={() =>
+                        tapConfig && void copyText(tapConfig.tokens[tapOwner], "token")
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-teal-500/15 px-2 py-0.5 text-[11px] font-bold text-teal-300 hover:bg-teal-500/25 disabled:opacity-40"
+                    >
+                      {copiedField === "token" ? (
+                        <>
+                          <Check className="h-3 w-3" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" /> Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <p className="mt-1 truncate font-mono text-[11px] text-slate-300">
+                  {tapLoading
+                    ? "Loading..."
+                    : tapConfig
+                      ? showToken
+                        ? tapConfig.tokens[tapOwner]
+                        : `${tapConfig.tokens[tapOwner].slice(0, 7)}••••••••••••••••••••••••`
+                      : "—"}
+                </p>
+              </div>
+            </div>
+
+            {/* Test Tap + Collapsible 4-Step iPhone Setup Guide */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={sendingTestTap}
+                  onClick={() => void handleSendTestTap()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500/15 px-3 py-1.5 text-xs font-bold text-teal-300 ring-1 ring-teal-500/30 hover:bg-teal-500/25 disabled:opacity-50"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  {sendingTestTap ? "Sending..." : `Send $1 Test Tap (${tapOwner})`}
+                </button>
+                {testTapTxns.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleClearTestTaps()}
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Clear Test ({testTapTxns.length})
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowTapGuide((v) => !v)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-300 hover:text-white"
+              >
+                {lang === "zh" ? "iPhone 60秒设置步骤" : "60-Sec iPhone Setup"}
+                {showTapGuide ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
+
+            {showTapGuide && (
+              <ol className="space-y-1.5 rounded-2xl border border-white/8 bg-[#0d1318] p-3 text-xs leading-relaxed text-slate-300">
+                <li>
+                  <strong className="text-teal-300">1.</strong>{" "}
+                  {lang === "zh"
+                    ? "打开 iPhone「快捷指令」→ 底部「自动化」→ 点击右上角「+」→ 选择「交易 (Transaction)」。"
+                    : "Open iPhone Shortcuts → Automation tab → tap + → choose Transaction."}
+                </li>
+                <li>
+                  <strong className="text-teal-300">2.</strong>{" "}
+                  {lang === "zh"
+                    ? "勾选所有银行卡 → 选「立即运行 (Run Immediately)」→ 关闭「运行时通知」→ 点击下一步 →「新建空白自动化」。"
+                    : "Select all your cards → choose Run Immediately (turn off Notify When Run) → Next → New Blank Automation."}
+                </li>
+                <li>
+                  <strong className="text-teal-300">3.</strong>{" "}
+                  {lang === "zh"
+                    ? "添加操作「获取 URL 内容」→ 粘贴上方 Webhook URL → 展开箭头 → 方法选 POST → 标头 (Headers) 添加 x-tap-token 并粘贴上方密钥。"
+                    : "Add action Get Contents of URL → paste Webhook URL → tap arrow > → Method: POST → under Headers add x-tap-token and paste your token above."}
+                </li>
+                <li>
+                  <strong className="text-teal-300">4.</strong>{" "}
+                  {lang === "zh"
+                    ? "请求体 (Request Body) 选 JSON，添加 3 个文本字段：amount → 快捷指令输入(金额 Amount)、merchant → 快捷指令输入(商户 Merchant)、card → 快捷指令输入(卡片 Card or Pass) → 完成！"
+                    : "Under Request Body (JSON), add 3 text fields using Shortcut Input: amount → Amount, merchant → Merchant, card → Card or Pass → tap Done!"}
+                </li>
+              </ol>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Connected Bank Institutions Health */}
       <section className="space-y-2.5">

@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Plus,
   RefreshCw,
+  Zap,
 } from "lucide-react";
 import {
   Bar,
@@ -214,6 +215,14 @@ export function HomeView({
                 <p className="text-3xl font-extrabold tracking-tight text-white tabular-nums sm:text-4xl">
                   {formatCurrency(summary.spendableCash)}
                 </p>
+                {summary.liveTapCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-teal-400/15 px-2 py-0.5 text-[10px] font-bold text-teal-200 ring-1 ring-teal-400/30">
+                    <Zap className="h-2.5 w-2.5 text-teal-300" />
+                    {lang === "zh"
+                      ? `含 ${summary.liveTapCount} 笔实时刷卡`
+                      : `${summary.liveTapCount} live ${summary.liveTapCount === 1 ? "tap" : "taps"}`}
+                  </span>
+                )}
                 {safe.runway.nextPayday && lens === "All" && (
                   <span className="text-xs font-medium text-teal-200/85 tabular-nums">
                     {lang === "zh" ? "下次发薪" : "Next pay"}:{" "}
@@ -723,11 +732,16 @@ export function HomeView({
                   <span className="truncate font-semibold text-slate-200">
                     {tx.description || "Transaction"}
                   </span>
-                  {tx.pending && (
+                  {tx.provider === "apple_pay" ? (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-bold text-teal-300 ring-1 ring-teal-500/25">
+                      <Zap className="h-2.5 w-2.5" />
+                      {lang === "zh" ? "实时" : "Live Tap"}
+                    </span>
+                  ) : tx.pending ? (
                     <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
                       Pending
                     </span>
-                  )}
+                  ) : null}
                   {!tx.pending && excluded && (
                     <span className="shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
                       Transfer

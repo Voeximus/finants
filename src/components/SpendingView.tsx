@@ -14,6 +14,7 @@ import {
   Sparkles,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
 import { useFinAnts } from "@/context/FinAntsProvider";
 import { getCategory, getExpenseCategories, getIncomeCategories } from "@/lib/categories";
@@ -544,11 +545,16 @@ export function SpendingView({
                           <span className="truncate text-xs font-bold text-slate-100 sm:text-sm">
                             {tx.description || "Transaction"}
                           </span>
-                          {tx.pending && (
+                          {tx.provider === "apple_pay" ? (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-bold text-teal-300 ring-1 ring-teal-500/25">
+                              <Zap className="h-2.5 w-2.5" />
+                              {lang === "zh" ? "实时刷卡" : "Live Tap"}
+                            </span>
+                          ) : tx.pending ? (
                             <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
                               Pending
                             </span>
-                          )}
+                          ) : null}
                           {!tx.pending && excluded && (
                             <span className="rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
                               Excluded
@@ -635,6 +641,17 @@ export function SpendingView({
                 )}
               </span>
             </div>
+
+            {selectedTxn.provider === "apple_pay" && (
+              <div className="mt-3 flex items-center gap-2 rounded-2xl border border-teal-500/25 bg-teal-500/10 px-3.5 py-2 text-[11px] font-medium text-teal-200">
+                <Zap className="h-3.5 w-3.5 shrink-0 text-teal-300" />
+                <span>
+                  {lang === "zh"
+                    ? "Apple Pay 实时记录 — 银行同步后会自动合并，不会重复扣款。"
+                    : "Captured live from Apple Pay — auto-merges with zero duplicates when Bank of America syncs."}
+                </span>
+              </div>
+            )}
 
             {/* Transfer / Exclude toggle */}
             <div className="mt-4 flex items-center justify-between rounded-2xl border border-white/10 bg-[#182129]/60 p-3.5">

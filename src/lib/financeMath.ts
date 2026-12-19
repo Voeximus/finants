@@ -1,3 +1,7 @@
+import {
+  computeApplePayBalanceAdjustments,
+  reconcileApplePayTransactions,
+} from "./applePaySync";
 import { getCategory, guessCategory } from "./categories";
 import type {
   Account,
@@ -117,9 +121,10 @@ const CARD_PAYMENT_RE =
 /**
  * True for internal moves, card payments, reconciliations, and set-aside/reimbursable
  * items so they NEVER double-count as household spending or inflate income.
+ * Note: real pending purchases (Apple Pay Live Taps & Plaid pending charges) are NOT
+ * transfers — they count seamlessly in spending without getting struck through.
  */
 export function isExcludedFromCashflow(t: Transaction): boolean {
-  if (t.pending) return true;
   if (t.flowOverride === "spent" || t.flowOverride === "earned") return false;
   if (t.flowOverride === "moved" || t.flowOverride === "repaid" || t.flowOverride === "returned") {
     return true;
@@ -143,6 +148,7 @@ export function isSpendTransaction(t: Transaction): boolean {
 }
 
 export function isIncomeTransaction(t: Transaction): boolean {
+  if (t.pending) return false;
   if (isExcludedFromCashflow(t)) return false;
   if (t.flowOverride === "earned") return true;
   if (t.flowOverride === "spent") return false;
@@ -188,6 +194,8 @@ export interface MonthlySummary {
   excludedCount: number;
   pendingCount: number;
   needsReviewCount: number;
+  liveTapCount: number;
+  liveTapCheckingDelta: number;
   byCategory: CategorySpendRow[];
 }
 
@@ -201,14 +209,18 @@ export function computeMonthlySummary(params: {
 }): MonthlySummary {
   const { transactions, accounts, debts, budgets, monthKey, lens } = params;
   const accountsById = new Map(accounts.map((a) => [a.id, a]));
+  const { visibleTransactions } = reconcileApplePayTransactions(transactions, accounts);
 
   const scopedAccounts = accounts.filter((a) => accountMatchesLens(a, lens));
-  const spendableCash = scopedAccounts
+  const apAdj = computeApplePayBalanceAdjustments(scopedAccounts, visibleTransactions);
+
+  const rawLiquidCash = scopedAccounts
     .filter(isLiquidAccount)
     .reduce((sum, a) => sum + Number(a.balance || 0), 0);
+  const spendableCash = Math.round((rawLiquidCash - apAdj.checkingReductionTotal) * 100) / 100;
 
   // Open debts: use tracked `debts` table for All/Joint (avoiding double-count with linked credit cards),
-  // plus any unlinked credit card balances in lens.
+  // plus any unlinked credit card balances in lens, plus active unposted Apple Pay card taps.
   const openDebts = debts.filter((d) => !d.closedAt && d.balance > 0.01);
   const linkedProviderIds = new Set(openDebts.map((d) => d.providerAccountId).filter(Boolean));
 
@@ -224,8 +236,9 @@ export function computeMonthlySummary(params: {
       totalDebt += Math.abs(Number(acc.balance || 0));
     }
   }
+  totalDebt = Math.round((totalDebt + apAdj.creditIncreaseTotal) * 100) / 100;
 
-  const netPosition = spendableCash - totalDebt;
+  const netPosition = Math.round((spendableCash - totalDebt) * 100) / 100;
 
   let income = 0;
   let spending = 0;
@@ -235,13 +248,12 @@ export function computeMonthlySummary(params: {
 
   const catTotals = new Map<string, { spent: number; count: number }>();
 
-  for (const txn of transactions) {
+  for (const txn of visibleTransactions) {
     if (!txn.date.startsWith(monthKey)) continue;
     if (!txnMatchesLens(txn, lens, accountsById)) continue;
 
     if (txn.pending) {
       pendingCount++;
-      continue;
     }
     if (txn.needsReview && !txn.userCategorized) {
       needsReviewCount++;
@@ -331,6 +343,8 @@ export function computeMonthlySummary(params: {
     excludedCount,
     pendingCount,
     needsReviewCount,
+    liveTapCount: apAdj.activeTapCount,
+    liveTapCheckingDelta: apAdj.checkingReductionTotal,
     byCategory,
   };
 }
@@ -359,8 +373,9 @@ export function computeSixMonthTrend(
 
   const map = new Map<string, { income: number; spending: number }>();
   for (const m of months) map.set(m, { income: 0, spending: 0 });
+  const { visibleTransactions } = reconcileApplePayTransactions(transactions, accounts);
 
-  for (const txn of transactions) {
+  for (const txn of visibleTransactions) {
     const mk = txn.date.slice(0, 7);
     const bucket = map.get(mk);
     if (!bucket) continue;
