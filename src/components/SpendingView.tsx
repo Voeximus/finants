@@ -647,8 +647,8 @@ export function SpendingView({
                 <Zap className="h-3.5 w-3.5 shrink-0 text-teal-300" />
                 <span>
                   {lang === "zh"
-                    ? "Apple Pay 实时记录 — 银行同步后会自动合并，不会重复扣款。"
-                    : "Captured live from Apple Pay — auto-merges with zero duplicates when Bank of America syncs."}
+                    ? "手机实时刷卡记录 — 银行同步后会自动合并，不会重复扣款。"
+                    : "Captured live from Google Wallet / Apple Pay — auto-merges with zero duplicates when Bank of America syncs."}
                 </span>
               </div>
             )}

@@ -370,7 +370,9 @@ export async function sendTestApplePayTap(input: {
       body: JSON.stringify({
         owner: input.owner,
         amount: input.amount ?? 1.0,
-        merchant: input.merchant ?? "Apple Pay Test Tap",
+        merchant:
+          input.merchant ??
+          (input.owner === "Gino" ? "Google Wallet Test Tap" : "Apple Pay Test Tap"),
         card: input.owner === "Xinyan" ? "0366" : "4662",
         test: true,
       }),

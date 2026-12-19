@@ -137,9 +137,11 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
   const [tapLoading, setTapLoading] = useState(false);
   const [tapError, setTapError] = useState<string | null>(null);
   const [showToken, setShowToken] = useState(false);
-  const [copiedField, setCopiedField] = useState<"url" | "token" | null>(null);
+  const [copiedField, setCopiedField] = useState<"url" | "token" | "body" | null>(null);
   const [showTapGuide, setShowTapGuide] = useState(true);
   const [sendingTestTap, setSendingTestTap] = useState(false);
+
+  const MACRODROID_BODY = "TITLE: [not_title]\nBODY: [notification]\nAPP: [not_app_name]";
 
   useEffect(() => {
     if (mode !== "live") {
@@ -175,16 +177,23 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
         (tx) =>
           tx.provider === "apple_pay" &&
           (tx.rawDescription?.startsWith("FINANTS_TEST_TAP") ||
-            tx.description === "Apple Pay Test Tap"),
+            tx.description === "Apple Pay Test Tap" ||
+            tx.description === "Google Wallet Test Tap"),
       ),
     [data.transactions],
   );
 
-  const copyText = async (value: string, field: "url" | "token") => {
+  const copyText = async (value: string, field: "url" | "token" | "body") => {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedField(field);
-      notify(field === "url" ? "Webhook URL copied!" : `${tapOwner}'s tap token copied!`);
+      notify(
+        field === "url"
+          ? "Webhook URL copied!"
+          : field === "body"
+            ? "MacroDroid body template copied!"
+            : `${tapOwner}'s tap token copied!`,
+      );
       setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 2200);
     } catch {
       notify("Long-press the text to copy it", "info");
@@ -558,7 +567,7 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
         </div>
       </div>
 
-      {/* Instant Apple Pay Sync (2-Second Real-Time Updates via iPhone Shortcuts) */}
+      {/* Instant Tap Sync (2-Second Real-Time Updates: Pixel Google Wallet/BofA + iPhone Apple Pay) */}
       <section className="rounded-3xl border border-teal-500/25 bg-gradient-to-br from-[#102629] via-[#131a20] to-[#131a20] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -568,38 +577,43 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <h3 className="text-sm font-extrabold text-white">
-                  {lang === "zh" ? "Apple Pay 2秒实时同步" : "Instant Apple Pay Sync"}
+                  {lang === "zh" ? "2秒实时刷卡同步 (Pixel & iPhone)" : "Instant Tap Sync"}
                 </h3>
                 <span className="rounded-full bg-teal-500/15 px-2 py-0.5 text-[10px] font-bold text-teal-300 ring-1 ring-teal-500/25">
                   {apAdjustments.activeTapCount > 0
                     ? `${apAdjustments.activeTapCount} live`
                     : lang === "zh"
                       ? "免费 · 自动去重"
-                      : "Free · Auto-Merges"}
+                      : "Pixel & iPhone · Auto-Merges"}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
                 {lang === "zh"
-                  ? "刷卡后2秒更新余额与本周限额，银行到账后自动合并"
-                  : "Updates cash & weekly limit in 2 sec · merges automatically when BofA syncs"}
+                  ? "Google Wallet / Apple Pay 刷卡后2秒更新，银行到账自动合并"
+                  : "Google Wallet + BofA alerts (Pixel) & Apple Pay (iPhone) · merges when BofA syncs"}
               </p>
             </div>
           </div>
 
           <div className="inline-flex rounded-xl bg-[#0d1318] p-0.5 text-[11px] font-bold ring-1 ring-white/10">
-            {(["Gino", "Xinyan"] as const).map((ow) => (
+            {(
+              [
+                { id: "Gino", label: "Gino · Pixel" },
+                { id: "Xinyan", label: "Xinyan · iPhone" },
+              ] as const
+            ).map((opt) => (
               <button
-                key={ow}
+                key={opt.id}
                 type="button"
-                onClick={() => setTapOwner(ow)}
+                onClick={() => setTapOwner(opt.id)}
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition ${
-                  tapOwner === ow
+                  tapOwner === opt.id
                     ? "bg-teal-600 text-white"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 <Smartphone className="h-3 w-3" />
-                {ow}
+                {opt.label}
               </button>
             ))}
           </div>
@@ -609,8 +623,8 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/8 bg-[#0d1318] px-3.5 py-2.5 text-xs text-slate-300">
             <span>
               {lang === "zh"
-                ? "请先登录家庭金库以获取您的私人 iPhone 同步密钥。"
-                : "Sign in to your Live Vault to reveal your private per-phone Apple Pay sync tokens."}
+                ? "请先登录家庭金库以获取您的私人手机同步密钥。"
+                : "Sign in to your Live Vault to reveal your private Pixel & iPhone tap tokens."}
             </span>
             <button
               type="button"
@@ -705,7 +719,36 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
               </div>
             </div>
 
-            {/* Test Tap + Collapsible 4-Step iPhone Setup Guide */}
+            {/* Extra 1-Tap Copy Body Box for Pixel MacroDroid */}
+            {tapOwner === "Gino" && (
+              <div className="rounded-2xl border border-white/8 bg-[#0d1318] px-3 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Pixel MacroDroid Body (<code className="text-teal-400">text/plain</code>)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(MACRODROID_BODY, "body")}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white/8 px-2 py-0.5 text-[11px] font-bold text-teal-300 hover:bg-white/15"
+                  >
+                    {copiedField === "body" ? (
+                      <>
+                        <Check className="h-3 w-3" /> Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" /> Copy Body
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="mt-1 overflow-x-auto font-mono text-[11px] leading-snug text-slate-300">
+                  {MACRODROID_BODY}
+                </pre>
+              </div>
+            )}
+
+            {/* Test Tap + Collapsible Phone Setup Guide */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -734,7 +777,11 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
                 onClick={() => setShowTapGuide((v) => !v)}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-slate-300 hover:text-white"
               >
-                {lang === "zh" ? "iPhone 60秒设置步骤" : "60-Sec iPhone Setup"}
+                {tapOwner === "Gino"
+                  ? "60-Sec Pixel Setup (MacroDroid)"
+                  : lang === "zh"
+                    ? "iPhone 60秒设置步骤"
+                    : "60-Sec iPhone Setup (Shortcuts)"}
                 {showTapGuide ? (
                   <ChevronUp className="h-3.5 w-3.5" />
                 ) : (
@@ -743,34 +790,65 @@ export function BanksView({ onOpenVaultAuth }: { onOpenVaultAuth: () => void }) 
               </button>
             </div>
 
-            {showTapGuide && (
-              <ol className="space-y-1.5 rounded-2xl border border-white/8 bg-[#0d1318] p-3 text-xs leading-relaxed text-slate-300">
-                <li>
-                  <strong className="text-teal-300">1.</strong>{" "}
-                  {lang === "zh"
-                    ? "打开 iPhone「快捷指令」→ 底部「自动化」→ 点击右上角「+」→ 选择「交易 (Transaction)」。"
-                    : "Open iPhone Shortcuts → Automation tab → tap + → choose Transaction."}
-                </li>
-                <li>
-                  <strong className="text-teal-300">2.</strong>{" "}
-                  {lang === "zh"
-                    ? "勾选所有银行卡 → 选「立即运行 (Run Immediately)」→ 关闭「运行时通知」→ 点击下一步 →「新建空白自动化」。"
-                    : "Select all your cards → choose Run Immediately (turn off Notify When Run) → Next → New Blank Automation."}
-                </li>
-                <li>
-                  <strong className="text-teal-300">3.</strong>{" "}
-                  {lang === "zh"
-                    ? "添加操作「获取 URL 内容」→ 粘贴上方 Webhook URL → 展开箭头 → 方法选 POST → 标头 (Headers) 添加 x-tap-token 并粘贴上方密钥。"
-                    : "Add action Get Contents of URL → paste Webhook URL → tap arrow > → Method: POST → under Headers add x-tap-token and paste your token above."}
-                </li>
-                <li>
-                  <strong className="text-teal-300">4.</strong>{" "}
-                  {lang === "zh"
-                    ? "请求体 (Request Body) 选 JSON，添加 3 个文本字段：amount → 快捷指令输入(金额 Amount)、merchant → 快捷指令输入(商户 Merchant)、card → 快捷指令输入(卡片 Card or Pass) → 完成！"
-                    : "Under Request Body (JSON), add 3 text fields using Shortcut Input: amount → Amount, merchant → Merchant, card → Card or Pass → tap Done!"}
-                </li>
-              </ol>
-            )}
+            {showTapGuide &&
+              (tapOwner === "Gino" ? (
+                <ol className="space-y-1.5 rounded-2xl border border-white/8 bg-[#0d1318] p-3 text-xs leading-relaxed text-slate-300">
+                  <li>
+                    <strong className="text-teal-300">1.</strong> Install free{" "}
+                    <strong className="text-white">MacroDroid</strong> from Google Play (free tier allows 5 macros) and grant Notification Access.
+                  </li>
+                  <li>
+                    <strong className="text-teal-300">2.</strong> Tap{" "}
+                    <strong className="text-white">Add Macro</strong> →{" "}
+                    <strong className="text-white">Triggers (+)</strong> →{" "}
+                    <strong className="text-white">Device Events → Notification → Notification Received</strong> → select{" "}
+                    <strong className="text-white">Google Wallet</strong> (and optionally{" "}
+                    <strong className="text-white">Bank of America</strong> to catch online &amp; physical swipes too!).
+                  </li>
+                  <li>
+                    <strong className="text-teal-300">3.</strong> Tap{" "}
+                    <strong className="text-white">Actions (+)</strong> →{" "}
+                    <strong className="text-white">Web Interactions → HTTP Request</strong> → Method:{" "}
+                    <strong className="text-white">POST</strong> → paste the{" "}
+                    <strong className="text-white">Webhook URL</strong> above.
+                  </li>
+                  <li>
+                    <strong className="text-teal-300">4.</strong> Under{" "}
+                    <strong className="text-white">Header Params</strong>, add{" "}
+                    <code className="text-teal-300">x-tap-token</code> = *(paste Gino&apos;s token)*. Under{" "}
+                    <strong className="text-white">Content Body</strong>, pick{" "}
+                    <code className="text-teal-300">text/plain</code> and paste the 3-line{" "}
+                    <strong className="text-white">Pixel MacroDroid Body</strong> above → Save! FinAnts parses Google Wallet &amp; BofA alerts automatically and ignores non-purchases.
+                  </li>
+                </ol>
+              ) : (
+                <ol className="space-y-1.5 rounded-2xl border border-white/8 bg-[#0d1318] p-3 text-xs leading-relaxed text-slate-300">
+                  <li>
+                    <strong className="text-teal-300">1.</strong>{" "}
+                    {lang === "zh"
+                      ? "打开 iPhone「快捷指令」→ 底部「自动化」→ 点击右上角「+」→ 选择「交易 (Transaction)」。"
+                      : "Open iPhone Shortcuts → Automation tab → tap + → choose Transaction."}
+                  </li>
+                  <li>
+                    <strong className="text-teal-300">2.</strong>{" "}
+                    {lang === "zh"
+                      ? "勾选所有银行卡 → 选「立即运行 (Run Immediately)」→ 关闭「运行时通知」→ 点击下一步 →「新建空白自动化」。"
+                      : "Select all your cards → choose Run Immediately (turn off Notify When Run) → Next → New Blank Automation."}
+                  </li>
+                  <li>
+                    <strong className="text-teal-300">3.</strong>{" "}
+                    {lang === "zh"
+                      ? "添加操作「获取 URL 内容」→ 粘贴上方 Webhook URL → 展开箭头 → 方法选 POST → 标头 (Headers) 添加 x-tap-token 并粘贴上方密钥。"
+                      : "Add action Get Contents of URL → paste Webhook URL → tap arrow > → Method: POST → under Headers add x-tap-token and paste Xinyan's token above."}
+                  </li>
+                  <li>
+                    <strong className="text-teal-300">4.</strong>{" "}
+                    {lang === "zh"
+                      ? "请求体 (Request Body) 选 JSON，添加 3 个文本字段：amount → 快捷指令输入(金额 Amount)、merchant → 快捷指令输入(商户 Merchant)、card → 快捷指令输入(卡片 Card or Pass) → 完成！"
+                      : "Under Request Body (JSON), add 3 text fields using Shortcut Input: amount → Amount, merchant → Merchant, card → Card or Pass → tap Done!"}
+                  </li>
+                </ol>
+              ))}
           </div>
         )}
       </section>
