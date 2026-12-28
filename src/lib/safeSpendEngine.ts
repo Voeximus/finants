@@ -99,6 +99,41 @@ export function diffDaysISO(a: string, b: string): number {
   return Math.round(ms / (1000 * 60 * 60 * 24));
 }
 
+/**
+ * Bank of America stamps holiday/weekend card swipes with Monday's business date
+ * (e.g. `2026-12-28`) even when `rawDescription` explicitly embeds the real swipe
+ * date (`PURCHASE 12/25 ...`, `MOBILE PURCHASE 1226 ...`, `CHECKCARD 1218 ...`).
+ * Using the embedded swipe date when it sits 1–5 days before `t.date` prevents
+ * last week's holiday/weekend spending from corrupting a brand-new week's budget.
+ */
+export function effectiveSpendDate(t: Transaction): string {
+  const raw = t.rawDescription ?? "";
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(t.date)) return t.date;
+
+  const m =
+    raw.match(/\b(?:PURCHASE|CHECKCARD|DEBIT|WITHDRAWAL|ON)\s+(\d{1,2})\/(\d{1,2})\b/i) ??
+    raw.match(/\b(?:PURCHASE|CHECKCARD)\s+(0[1-9]|1[0-2])([0-2]\d|3[01])\b/i) ??
+    raw.match(/#\d+\s+(\d{1,2})\/(\d{1,2})\b/);
+  if (!m) return t.date;
+
+  const month = Number(m[1]);
+  const day = Number(m[2]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return t.date;
+
+  const [ty, tm] = t.date.split("-").map(Number);
+  let year = ty;
+  if (tm === 1 && month === 12) year = ty - 1;
+  else if (tm === 12 && month === 1) year = ty + 1;
+
+  const candidate = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const parsed = parseISO(candidate);
+  if (parsed.getMonth() + 1 !== month || parsed.getDate() !== day) return t.date;
+
+  const lagDays = diffDaysISO(candidate, t.date);
+  if (lagDays >= 1 && lagDays <= 5) return candidate;
+  return t.date;
+}
+
 export function formatShortDate(iso: string): string {
   return parseISO(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
@@ -357,12 +392,35 @@ export function simulateCashRunway(params: {
     .reduce((s, d) => s + Number(d.minPayment || 0), 0);
 
   let balance = cashBreakdown.effectiveCash - (params.extraOutflowToday ?? 0);
+
+  // Account for any recent unpaid/in-flight bill due 1–7 days ago this month (e.g. holiday ACH delay like Cherry Dec 24)
+  const todayYm = today.slice(0, 7);
+  const todayDom = Number(today.slice(8, 10));
+  const inFlightEvents: string[] = [];
+  for (const r of params.recurring) {
+    if (r.direction !== "out" || !r.active) continue;
+    if (r.cadence !== "monthly" && r.cadence !== "semimonthly") continue;
+    const dueDays = r.dueDays && r.dueDays.length > 0 ? r.dueDays : [1];
+    const totalAmt = r.knownAmount != null ? r.knownAmount : r.amount;
+    const installmentAmt = totalAmt / dueDays.length;
+    for (const d of dueDays) {
+      const lag = todayDom - d;
+      if (lag < 1 || lag > 7) continue;
+      const dueIso = `${todayYm}-${String(d).padStart(2, "0")}`;
+      if (!recurringFiresOnDate(r, dueIso, debtsById)) continue;
+      if (dueDays.length === 1 && paidBillAnyDay.has(`${r.id}|${todayYm}`)) continue;
+      if (dueDays.length > 1 && paidBillKeys.has(`${r.id}|${todayYm}|${d}`)) continue;
+      balance -= installmentAmt;
+      inFlightEvents.push(`-${r.name} in-flight ($${Math.round(installmentAmt)})`);
+    }
+  }
+
   const days: RunwayDay[] = [];
   let lowest = {
     date: today,
     label: formatShortDate(today),
     balance: Math.round(balance * 100) / 100,
-    reason: "Today",
+    reason: inFlightEvents[0] ? inFlightEvents[0].replace(/^-/, "After ") : "Today",
   };
   let nextPayday: CashRunwayResult["nextPayday"] = null;
   const upcomingBills14d: CashRunwayResult["upcomingBills14d"] = [];
@@ -375,7 +433,7 @@ export function simulateCashRunway(params: {
     const iso = addDaysISO(today, i);
     const ym = iso.slice(0, 7);
     const dayOfMonth = Number(iso.slice(8, 10));
-    const events: string[] = [];
+    const events: string[] = i === 0 ? [...inFlightEvents] : [];
 
     // 1. Scheduled Paychecks
     for (const r of params.recurring) {
@@ -526,7 +584,8 @@ export function computeSafeSpend(params: {
   let pendingVariableSpent = 0;
 
   for (const t of visibleTransactions) {
-    if (t.date < bounds.weekStart || t.date > bounds.weekEnd) continue;
+    const spendDate = effectiveSpendDate(t);
+    if (spendDate < bounds.weekStart || spendDate > bounds.weekEnd) continue;
     if (t.type !== "expense") continue;
     // Skip transfers/card payments/bills/reconcile/setaside (note: we DO include pending variable purchases so Today's Safe-to-Spend updates immediately!)
     if (t.flowOverride === "moved" || t.flowOverride === "repaid" || t.flowOverride === "returned") {
